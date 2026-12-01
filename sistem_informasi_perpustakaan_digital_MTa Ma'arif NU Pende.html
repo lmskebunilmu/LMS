@@ -92,14 +92,17 @@
                 </nav>
             </div>
 
-            <!-- Sidebar Footer / Reset Data -->
+            <!-- Sidebar Footer / Firebase Sync & Reset Data -->
             <div class="p-4 border-t border-slate-800 space-y-3">
                 <div class="bg-slate-800/60 rounded-xl p-3.5 border border-slate-700/50">
-                    <div class="flex items-center gap-2 text-xs text-slate-300 font-medium mb-1">
-                        <i data-lucide="database" class="w-4 h-4 text-primary-400"></i>
-                        <span>Penyimpanan Lokal</span>
+                    <div class="flex items-center justify-between text-xs text-slate-300 font-medium mb-1">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="cloud" class="w-4 h-4 text-primary-400"></i>
+                            <span>Firebase Firestore</span>
+                        </div>
+                        <span id="db-status-dot" class="w-2 h-2 rounded-full bg-amber-400" title="Menghubungkan..."></span>
                     </div>
-                    <p class="text-[11px] text-slate-400 leading-relaxed mb-3">Data tersimpan otomatis di browser Anda.</p>
+                    <p id="db-status-text" class="text-[11px] text-slate-400 leading-relaxed mb-3">Menyinkronkan data ke cloud...</p>
                     <button onclick="openResetConfirm()" class="w-full flex items-center justify-center gap-2 px-3 py-2 bg-slate-700 hover:bg-rose-600 text-slate-200 hover:text-white text-xs font-medium rounded-lg transition-colors">
                         <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
                         <span>Reset Data Contoh</span>
@@ -610,7 +613,7 @@
                 </div>
                 <div class="bg-amber-50 border border-amber-200/70 rounded-xl p-3 text-xs text-amber-800 flex items-start gap-2.5">
                     <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
-                    <span>Stok buku akan otomatis berkurang 1 setelah peminjaman dicatat.</span>
+                    <span>Stok buku akan otomatis berkurang 1 setelah peminjaman dicatat di Firestore.</span>
                 </div>
                 <div class="pt-4 border-t border-slate-100 flex justify-end gap-3">
                     <button type="button" onclick="closeModal('modal-loan')" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition-colors">Batal</button>
@@ -620,7 +623,7 @@
         </div>
     </div>
 
-    <!-- Modal 4: Custom Confirmation Dialog (Pengganti confirm() bawaan browser) -->
+    <!-- Modal 4: Custom Confirmation Dialog -->
     <div id="modal-confirm" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
         <div class="bg-white rounded-2xl max-w-sm w-full shadow-2xl border border-slate-200 p-6 text-center">
             <div id="confirm-icon-wrapper" class="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
@@ -638,18 +641,41 @@
     <!-- Toast Notification Container -->
     <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
 
-    <!-- ==================== JAVASCRIPT LOGIC ==================== -->
-    <script>
-        // --- 1. KONFIGURASI & DATA AWAL (SEED DATA) ---
-        const STORAGE_KEYS = {
-            BOOKS: 'pustaka_books_v1',
-            MEMBERS: 'pustaka_members_v1',
-            LOANS: 'pustaka_loans_v1'
+    <!-- ==================== FIREBASE & JAVASCRIPT LOGIC ==================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import {
+            getFirestore,
+            collection,
+            getDocs,
+            setDoc,
+            updateDoc,
+            deleteDoc,
+            doc,
+            writeBatch
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- 1. KONFIGURASI FIREBASE & DATA AWAL ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyAY-bJOK6QLFhpi5lQMLGNxsxIe8JNUvpg",
+            authDomain: "tryout-kebun-ilmu.firebaseapp.com",
+            projectId: "tryout-kebun-ilmu",
+            storageBucket: "tryout-kebun-ilmu.firebasestorage.app",
+            messagingSenderId: "497636674894",
+            appId: "1:497636674894:web:82fb38cb615d8bf7b1a21f"
         };
 
-        const FINE_PER_DAY = 2000; // Rp 2.000 per hari keterlambatan
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
 
-        // Helper untuk tanggal relatif terhadap hari ini agar demo selalu akurat
+        const COLLECTIONS = {
+            BOOKS: 'pustaka_books',
+            MEMBERS: 'pustaka_members',
+            LOANS: 'pustaka_loans'
+        };
+
+        const FINE_PER_DAY = 2000;
+
         function getRelativeDate(daysOffset) {
             const d = new Date();
             d.setDate(d.getDate() + daysOffset);
@@ -675,55 +701,117 @@
         ];
 
         const INITIAL_LOANS = [
-            { id: 'TRX-1001', memberId: 'ANG-001', bookId: 'BK-005', loanDate: getRelativeDate(-10), dueDate: getRelativeDate(-3), returnDate: null, finePaid: 0 }, // Terlambat 3 hari
-            { id: 'TRX-1002', memberId: 'ANG-002', bookId: 'BK-003', loanDate: getRelativeDate(-2), dueDate: getRelativeDate(5), returnDate: null, finePaid: 0 },   // Masih aktif
-            { id: 'TRX-1003', memberId: 'ANG-003', bookId: 'BK-001', loanDate: getRelativeDate(-12), dueDate: getRelativeDate(-5), returnDate: getRelativeDate(-6), finePaid: 0 } // Sudah kembali tepat waktu
+            { id: 'TRX-1001', memberId: 'ANG-001', bookId: 'BK-005', loanDate: getRelativeDate(-10), dueDate: getRelativeDate(-3), returnDate: null, finePaid: 0 },
+            { id: 'TRX-1002', memberId: 'ANG-002', bookId: 'BK-003', loanDate: getRelativeDate(-2), dueDate: getRelativeDate(5), returnDate: null, finePaid: 0 },
+            { id: 'TRX-1003', memberId: 'ANG-003', bookId: 'BK-001', loanDate: getRelativeDate(-12), dueDate: getRelativeDate(-5), returnDate: getRelativeDate(-6), finePaid: 0 }
         ];
 
-        // State Aplikasi
         let books = [];
         let members = [];
         let loans = [];
-        let currentBookView = 'grid'; // 'grid' atau 'list'
-        let currentCirculationTab = 'active'; // 'active' atau 'history'
+        let currentBookView = 'grid';
+        let currentCirculationTab = 'active';
 
-        // --- 2. INISIALISASI & LOCALSTORAGE ---
-        function initApp() {
-            const savedBooks = localStorage.getItem(STORAGE_KEYS.BOOKS);
-            const savedMembers = localStorage.getItem(STORAGE_KEYS.MEMBERS);
-            const savedLoans = localStorage.getItem(STORAGE_KEYS.LOANS);
+        function setDbStatus(state, message) {
+            const dot = document.getElementById('db-status-dot');
+            const text = document.getElementById('db-status-text');
+            if (!dot || !text) return;
 
-            if (savedBooks && savedMembers && savedLoans) {
-                books = JSON.parse(savedBooks);
-                members = JSON.parse(savedMembers);
-                loans = JSON.parse(savedLoans);
+            if (state === 'online') {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+            } else if (state === 'syncing') {
+                dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
             } else {
-                books = JSON.parse(JSON.stringify(INITIAL_BOOKS));
-                members = JSON.parse(JSON.stringify(INITIAL_MEMBERS));
-                loans = JSON.parse(JSON.stringify(INITIAL_LOANS));
-                saveAllData();
+                dot.className = 'w-2 h-2 rounded-full bg-rose-500';
             }
-
-            refreshAllViews();
+            text.textContent = message;
         }
 
-        function saveAllData() {
-            localStorage.setItem(STORAGE_KEYS.BOOKS, JSON.stringify(books));
-            localStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(members));
-            localStorage.setItem(STORAGE_KEYS.LOANS, JSON.stringify(loans));
+        // --- 2. OPERASI FIRESTORE ---
+        async function seedCollection(colName, items) {
+            const batch = writeBatch(db);
+            items.forEach(item => {
+                const ref = doc(db, colName, item.id);
+                batch.set(ref, item);
+            });
+            await batch.commit();
+        }
+
+        async function clearAndSeedAllData() {
+            setDbStatus('syncing', 'Mereset data di Firestore...');
+
+            const [bookSnap, memberSnap, loanSnap] = await Promise.all([
+                getDocs(collection(db, COLLECTIONS.BOOKS)),
+                getDocs(collection(db, COLLECTIONS.MEMBERS)),
+                getDocs(collection(db, COLLECTIONS.LOANS))
+            ]);
+
+            const deleteBatch = writeBatch(db);
+            bookSnap.forEach(d => deleteBatch.delete(d.ref));
+            memberSnap.forEach(d => deleteBatch.delete(d.ref));
+            loanSnap.forEach(d => deleteBatch.delete(d.ref));
+            await deleteBatch.commit();
+
+            await Promise.all([
+                seedCollection(COLLECTIONS.BOOKS, INITIAL_BOOKS),
+                seedCollection(COLLECTIONS.MEMBERS, INITIAL_MEMBERS),
+                seedCollection(COLLECTIONS.LOANS, INITIAL_LOANS)
+            ]);
+
+            books = JSON.parse(JSON.stringify(INITIAL_BOOKS));
+            members = JSON.parse(JSON.stringify(INITIAL_MEMBERS));
+            loans = JSON.parse(JSON.stringify(INITIAL_LOANS));
+            setDbStatus('online', 'Terhubung ke Firestore (tryout-kebun-ilmu).');
+        }
+
+        async function loadAllDataFromFirestore() {
+            setDbStatus('syncing', 'Memuat data dari Firestore...');
+            try {
+                const [bookSnap, memberSnap, loanSnap] = await Promise.all([
+                    getDocs(collection(db, COLLECTIONS.BOOKS)),
+                    getDocs(collection(db, COLLECTIONS.MEMBERS)),
+                    getDocs(collection(db, COLLECTIONS.LOANS))
+                ]);
+
+                if (bookSnap.empty && memberSnap.empty && loanSnap.empty) {
+                    await Promise.all([
+                        seedCollection(COLLECTIONS.BOOKS, INITIAL_BOOKS),
+                        seedCollection(COLLECTIONS.MEMBERS, INITIAL_MEMBERS),
+                        seedCollection(COLLECTIONS.LOANS, INITIAL_LOANS)
+                    ]);
+                    books = JSON.parse(JSON.stringify(INITIAL_BOOKS));
+                    members = JSON.parse(JSON.stringify(INITIAL_MEMBERS));
+                    loans = JSON.parse(JSON.stringify(INITIAL_LOANS));
+                } else {
+                    books = bookSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+                    members = memberSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+                    loans = loanSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+                }
+
+                setDbStatus('online', 'Terhubung ke Firestore (tryout-kebun-ilmu).');
+                refreshAllViews();
+            } catch (error) {
+                console.error('Firestore Error:', error);
+                setDbStatus('error', 'Gagal terhubung ke Firestore. Periksa aturan/jaringan.');
+                showToast('Gagal memuat data dari Firestore!', 'error');
+                refreshAllViews();
+            }
         }
 
         function openResetConfirm() {
             showConfirm(
-                'Reset Data Contoh?',
-                'Semua perubahan buku, anggota, dan transaksi akan dikembalikan ke data awal sistem.',
-                () => {
-                    books = JSON.parse(JSON.stringify(INITIAL_BOOKS));
-                    members = JSON.parse(JSON.stringify(INITIAL_MEMBERS));
-                    loans = JSON.parse(JSON.stringify(INITIAL_LOANS));
-                    saveAllData();
-                    refreshAllViews();
-                    showToast('Data berhasil dikembalikan ke pengaturan awal!', 'success');
+                'Reset Data Contoh di Firestore?',
+                'Semua perubahan buku, anggota, dan transaksi di cloud akan diganti dengan data awal sistem.',
+                async () => {
+                    try {
+                        await clearAndSeedAllData();
+                        refreshAllViews();
+                        showToast('Data Firestore berhasil direset ke pengaturan awal!', 'success');
+                    } catch (err) {
+                        console.error(err);
+                        setDbStatus('error', 'Gagal mereset data Firestore.');
+                        showToast('Gagal mereset data di Firestore!', 'error');
+                    }
                 }
             );
         }
@@ -763,7 +851,6 @@
             document.getElementById('page-title').textContent = titles[tabName].title;
             document.getElementById('page-subtitle').textContent = titles[tabName].subtitle;
 
-            // Tutup sidebar otomatis di perangkat mobile
             const sidebar = document.getElementById('sidebar');
             if (!sidebar.classList.contains('-translate-x-full') && window.innerWidth < 1024) {
                 toggleSidebar();
@@ -815,7 +902,7 @@
         // --- 4. DASHBOARD RENDERING ---
         function renderDashboard() {
             const totalTitles = books.length;
-            const availableCopies = books.reduce((sum, b) => sum + Number(b.stock), 0);
+            const availableCopies = books.reduce((sum, b) => sum + Number(b.stock || 0), 0);
             const activeLoans = loans.filter(l => !l.returnDate);
             const overdueCount = activeLoans.filter(l => calculateOverdue(l.dueDate).isOverdue).length;
             const activeMembersCount = members.filter(m => m.status === 'Aktif').length;
@@ -835,9 +922,8 @@
                 overdueHint.innerHTML = `<i data-lucide="check-circle" class="w-3.5 h-3.5"></i> Semua Tepat Waktu`;
             }
 
-            // Recent 5 loans
             const recentLoansBody = document.getElementById('dashboard-recent-loans');
-            const sortedLoans = [...loans].reverse().slice(0, 5);
+            const sortedLoans = [...loans].sort((a, b) => String(b.id).localeCompare(String(a.id))).slice(0, 5);
 
             if (sortedLoans.length === 0) {
                 recentLoansBody.innerHTML = `<tr><td colspan="4" class="py-8 text-center text-slate-400 text-xs">Belum ada aktivitas transaksi.</td></tr>`;
@@ -867,7 +953,6 @@
                 }).join('');
             }
 
-            // Category Distribution
             const categories = ['Fiksi', 'Sains', 'Teknologi', 'Sejarah', 'Bisnis', 'Sastra'];
             const catColors = {
                 'Fiksi': 'bg-indigo-500',
@@ -936,13 +1021,13 @@
             const statusFilter = document.getElementById('book-filter-status').value;
 
             const filtered = books.filter(b => {
-                const matchQuery = b.title.toLowerCase().includes(query) ||
-                                   b.author.toLowerCase().includes(query) ||
-                                   b.isbn.toLowerCase().includes(query);
+                const matchQuery = (b.title || '').toLowerCase().includes(query) ||
+                                   (b.author || '').toLowerCase().includes(query) ||
+                                   (b.isbn || '').toLowerCase().includes(query);
                 const matchCat = catFilter === 'ALL' || b.category === catFilter;
                 const matchStatus = statusFilter === 'ALL' ||
-                                    (statusFilter === 'AVAILABLE' && b.stock > 0) ||
-                                    (statusFilter === 'OUT_OF_STOCK' && b.stock === 0);
+                                    (statusFilter === 'AVAILABLE' && Number(b.stock) > 0) ||
+                                    (statusFilter === 'OUT_OF_STOCK' && Number(b.stock) === 0);
                 return matchQuery && matchCat && matchStatus;
             });
 
@@ -967,15 +1052,13 @@
                 }
             }
 
-            // Render Grid View
             gridContainer.innerHTML = filtered.map(book => {
-                const isAvailable = book.stock > 0;
+                const isAvailable = Number(book.stock) > 0;
                 const coverGradient = book.color || 'from-primary-500 to-indigo-600';
 
                 return `
                     <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-all flex flex-col justify-between overflow-hidden group">
                         <div>
-                            <!-- Visual Book Cover Header -->
                             <div class="h-32 bg-gradient-to-br ${coverGradient} p-4 relative flex flex-col justify-between text-white">
                                 <div class="flex items-center justify-between">
                                     <span class="text-[11px] font-semibold uppercase tracking-wider bg-white/20 backdrop-blur-xs px-2.5 py-0.5 rounded-full">
@@ -993,7 +1076,6 @@
                                 </div>
                             </div>
 
-                            <!-- Book Details -->
                             <div class="p-4">
                                 <h3 class="font-bold text-slate-800 text-base line-clamp-2 leading-snug group-hover:text-primary-600 transition-colors" title="${book.title}">
                                     ${book.title}
@@ -1008,7 +1090,6 @@
                             </div>
                         </div>
 
-                        <!-- Actions Footer -->
                         <div class="px-4 py-3 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between gap-2">
                             <button onclick="openLoanModalWithBook('${book.id}')" ${!isAvailable ? 'disabled' : ''} class="flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${isAvailable ? 'bg-primary-50 text-primary-700 hover:bg-primary-600 hover:text-white' : 'bg-slate-100 text-slate-400 cursor-not-allowed'}">
                                 <i data-lucide="book-up" class="w-3.5 h-3.5"></i>
@@ -1027,9 +1108,8 @@
                 `;
             }).join('');
 
-            // Render List (Table) View
             tableBody.innerHTML = filtered.map(book => {
-                const isAvailable = book.stock > 0;
+                const isAvailable = Number(book.stock) > 0;
                 return `
                     <tr class="hover:bg-slate-50/80 transition-colors">
                         <td class="py-3.5 px-4">
@@ -1097,15 +1177,15 @@
             modal.classList.add('flex');
         }
 
-        function saveBook(e) {
+        async function saveBook(e) {
             e.preventDefault();
             const id = document.getElementById('book-id').value;
             const title = document.getElementById('book-title').value.trim();
             const author = document.getElementById('book-author').value.trim();
             const category = document.getElementById('book-category').value;
-            const year = parseInt(document.getElementById('book-year').value);
+            const year = parseInt(document.getElementById('book-year').value, 10);
             const isbn = document.getElementById('book-isbn').value.trim();
-            const stock = parseInt(document.getElementById('book-stock').value);
+            const stock = parseInt(document.getElementById('book-stock').value, 10);
 
             const gradients = [
                 'from-blue-500 to-indigo-600',
@@ -1116,22 +1196,32 @@
                 'from-cyan-500 to-blue-600'
             ];
 
-            if (id) {
-                const index = books.findIndex(b => b.id === id);
-                if (index !== -1) {
-                    books[index] = { ...books[index], title, author, category, year, isbn, stock };
-                    showToast('Data buku berhasil diperbarui!', 'success');
+            try {
+                setDbStatus('syncing', 'Menyimpan data buku ke Firestore...');
+                if (id) {
+                    const index = books.findIndex(b => b.id === id);
+                    if (index !== -1) {
+                        const updatedBook = { ...books[index], title, author, category, year, isbn, stock };
+                        await setDoc(doc(db, COLLECTIONS.BOOKS, id), updatedBook);
+                        books[index] = updatedBook;
+                        showToast('Data buku berhasil diperbarui di Firestore!', 'success');
+                    }
+                } else {
+                    const newId = 'BK-' + String(Date.now()).slice(-4);
+                    const randomColor = gradients[Math.floor(Math.random() * gradients.length)];
+                    const newBook = { id: newId, title, author, category, year, isbn, stock, color: randomColor };
+                    await setDoc(doc(db, COLLECTIONS.BOOKS, newId), newBook);
+                    books.unshift(newBook);
+                    showToast('Buku baru berhasil ditambahkan ke Firestore!', 'success');
                 }
-            } else {
-                const newId = 'BK-' + String(Date.now()).slice(-4);
-                const randomColor = gradients[Math.floor(Math.random() * gradients.length)];
-                books.unshift({ id: newId, title, author, category, year, isbn, stock, color: randomColor });
-                showToast('Buku baru berhasil ditambahkan ke katalog!', 'success');
+                setDbStatus('online', 'Terhubung ke Firestore (tryout-kebun-ilmu).');
+                closeModal('modal-book');
+                refreshAllViews();
+            } catch (err) {
+                console.error(err);
+                setDbStatus('error', 'Gagal menyimpan buku ke Firestore.');
+                showToast('Gagal menyimpan data buku!', 'error');
             }
-
-            saveAllData();
-            closeModal('modal-book');
-            refreshAllViews();
         }
 
         function deleteBook(bookId) {
@@ -1144,12 +1234,20 @@
             const book = books.find(b => b.id === bookId);
             showConfirm(
                 'Hapus Buku dari Katalog?',
-                `Anda akan menghapus "${book ? book.title : 'buku ini'}". Tindakan ini tidak dapat dibatalkan.`,
-                () => {
-                    books = books.filter(b => b.id !== bookId);
-                    saveAllData();
-                    refreshAllViews();
-                    showToast('Buku berhasil dihapus dari katalog.', 'info');
+                `Anda akan menghapus "${book ? book.title : 'buku ini'}" dari Firestore. Tindakan ini tidak dapat dibatalkan.`,
+                async () => {
+                    try {
+                        setDbStatus('syncing', 'Menghapus buku dari Firestore...');
+                        await deleteDoc(doc(db, COLLECTIONS.BOOKS, bookId));
+                        books = books.filter(b => b.id !== bookId);
+                        setDbStatus('online', 'Terhubung ke Firestore (tryout-kebun-ilmu).');
+                        refreshAllViews();
+                        showToast('Buku berhasil dihapus dari Firestore.', 'info');
+                    } catch (err) {
+                        console.error(err);
+                        setDbStatus('error', 'Gagal menghapus buku.');
+                        showToast('Gagal menghapus buku dari Firestore!', 'error');
+                    }
                 }
             );
         }
@@ -1158,10 +1256,10 @@
         function renderMembers() {
             const query = document.getElementById('member-search').value.toLowerCase();
             const filtered = members.filter(m =>
-                m.id.toLowerCase().includes(query) ||
-                m.name.toLowerCase().includes(query) ||
-                m.email.toLowerCase().includes(query) ||
-                m.phone.toLowerCase().includes(query)
+                (m.id || '').toLowerCase().includes(query) ||
+                (m.name || '').toLowerCase().includes(query) ||
+                (m.email || '').toLowerCase().includes(query) ||
+                (m.phone || '').toLowerCase().includes(query)
             );
 
             const tbody = document.getElementById('members-table-body');
@@ -1241,7 +1339,11 @@
                 titleEl.textContent = 'Daftar Anggota Baru';
                 document.getElementById('member-edit-mode').value = 'false';
                 const nextNum = String(members.length + 1).padStart(3, '0');
-                document.getElementById('member-id').value = `ANG-${nextNum}`;
+                let candidateId = `ANG-${nextNum}`;
+                if (members.some(m => m.id === candidateId)) {
+                    candidateId = 'ANG-' + String(Date.now()).slice(-4);
+                }
+                document.getElementById('member-id').value = candidateId;
                 document.getElementById('member-status').value = 'Aktif';
             }
 
@@ -1249,7 +1351,7 @@
             modal.classList.add('flex');
         }
 
-        function saveMember(e) {
+        async function saveMember(e) {
             e.preventDefault();
             const isEdit = document.getElementById('member-edit-mode').value === 'true';
             const id = document.getElementById('member-id').value;
@@ -1258,25 +1360,34 @@
             const phone = document.getElementById('member-phone').value.trim();
             const status = document.getElementById('member-status').value;
 
-            if (isEdit) {
-                const index = members.findIndex(m => m.id === id);
-                if (index !== -1) {
-                    members[index] = { id, name, email, phone, status };
-                    showToast('Data anggota berhasil diperbarui!', 'success');
+            try {
+                setDbStatus('syncing', 'Menyimpan data anggota ke Firestore...');
+                if (isEdit) {
+                    const index = members.findIndex(m => m.id === id);
+                    if (index !== -1) {
+                        const updatedMember = { id, name, email, phone, status };
+                        await setDoc(doc(db, COLLECTIONS.MEMBERS, id), updatedMember);
+                        members[index] = updatedMember;
+                        showToast('Data anggota berhasil diperbarui di Firestore!', 'success');
+                    }
+                } else {
+                    let finalId = id;
+                    if (members.some(m => m.id === finalId)) {
+                        finalId = 'ANG-' + String(Date.now()).slice(-4);
+                    }
+                    const newMember = { id: finalId, name, email, phone, status };
+                    await setDoc(doc(db, COLLECTIONS.MEMBERS, finalId), newMember);
+                    members.unshift(newMember);
+                    showToast('Anggota baru berhasil ditambahkan ke Firestore!', 'success');
                 }
-            } else {
-                // Pastikan ID unik
-                let finalId = id;
-                if (members.some(m => m.id === finalId)) {
-                    finalId = 'ANG-' + String(Date.now()).slice(-4);
-                }
-                members.unshift({ id: finalId, name, email, phone, status });
-                showToast('Anggota baru berhasil ditambahkan!', 'success');
+                setDbStatus('online', 'Terhubung ke Firestore (tryout-kebun-ilmu).');
+                closeModal('modal-member');
+                refreshAllViews();
+            } catch (err) {
+                console.error(err);
+                setDbStatus('error', 'Gagal menyimpan data anggota.');
+                showToast('Gagal menyimpan data anggota ke Firestore!', 'error');
             }
-
-            saveAllData();
-            closeModal('modal-member');
-            refreshAllViews();
         }
 
         function deleteMember(memberId) {
@@ -1289,12 +1400,20 @@
             const member = members.find(m => m.id === memberId);
             showConfirm(
                 'Hapus Data Anggota?',
-                `Hapus keanggotaan "${member ? member.name : memberId}" dari sistem?`,
-                () => {
-                    members = members.filter(m => m.id !== memberId);
-                    saveAllData();
-                    refreshAllViews();
-                    showToast('Data anggota berhasil dihapus.', 'info');
+                `Hapus keanggotaan "${member ? member.name : memberId}" dari Firestore?`,
+                async () => {
+                    try {
+                        setDbStatus('syncing', 'Menghapus anggota dari Firestore...');
+                        await deleteDoc(doc(db, COLLECTIONS.MEMBERS, memberId));
+                        members = members.filter(m => m.id !== memberId);
+                        setDbStatus('online', 'Terhubung ke Firestore (tryout-kebun-ilmu).');
+                        refreshAllViews();
+                        showToast('Data anggota berhasil dihapus dari Firestore.', 'info');
+                    } catch (err) {
+                        console.error(err);
+                        setDbStatus('error', 'Gagal menghapus anggota.');
+                        showToast('Gagal menghapus anggota dari Firestore!', 'error');
+                    }
                 }
             );
         }
@@ -1327,7 +1446,6 @@
             document.getElementById('count-circ-active').textContent = activeLoans.length;
             document.getElementById('count-circ-history').textContent = historyLoans.length;
 
-            // Active Loans Table
             const activeBody = document.getElementById('active-loans-table-body');
             const activeEmpty = document.getElementById('active-loans-empty');
 
@@ -1380,7 +1498,6 @@
                 }).join('');
             }
 
-            // History Loans Table
             const historyBody = document.getElementById('history-loans-table-body');
             const historyEmpty = document.getElementById('history-loans-empty');
 
@@ -1389,7 +1506,7 @@
                 historyEmpty.classList.remove('hidden');
             } else {
                 historyEmpty.classList.add('hidden');
-                historyBody.innerHTML = [...historyLoans].reverse().map(loan => {
+                historyBody.innerHTML = [...historyLoans].sort((a, b) => String(b.id).localeCompare(String(a.id))).map(loan => {
                     const member = members.find(m => m.id === loan.memberId) || { name: 'Tidak Diketahui' };
                     const book = books.find(b => b.id === loan.bookId) || { title: 'Buku Tidak Diketahui' };
 
@@ -1413,7 +1530,7 @@
 
         function openLoanModal(preselectedBookId = null) {
             const activeMembers = members.filter(m => m.status === 'Aktif');
-            const availableBooks = books.filter(b => b.stock > 0);
+            const availableBooks = books.filter(b => Number(b.stock) > 0);
 
             if (activeMembers.length === 0) {
                 showToast('Tidak ada anggota berstatus Aktif. Tambahkan anggota terlebih dahulu.', 'error');
@@ -1451,7 +1568,7 @@
             document.getElementById('loan-due-date').value = date.toISOString().split('T')[0];
         }
 
-        function createLoan(e) {
+        async function createLoan(e) {
             e.preventDefault();
             const memberId = document.getElementById('loan-member-id').value;
             const bookId = document.getElementById('loan-book-id').value;
@@ -1459,17 +1576,15 @@
             const dueDate = document.getElementById('loan-due-date').value;
 
             const bookIndex = books.findIndex(b => b.id === bookId);
-            if (bookIndex === -1 || books[bookIndex].stock <= 0) {
+            if (bookIndex === -1 || Number(books[bookIndex].stock) <= 0) {
                 showToast('Stok buku tidak tersedia!', 'error');
                 return;
             }
 
-            // Kurangi stok buku
-            books[bookIndex].stock -= 1;
-
-            // Buat transaksi peminjaman
+            const updatedStock = Number(books[bookIndex].stock) - 1;
+            const newLoanId = 'TRX-' + String(Date.now()).slice(-5);
             const newLoan = {
-                id: 'TRX-' + String(Math.floor(1000 + Math.random() * 9000)),
+                id: newLoanId,
                 memberId,
                 bookId,
                 loanDate,
@@ -1478,11 +1593,25 @@
                 finePaid: 0
             };
 
-            loans.push(newLoan);
-            saveAllData();
-            closeModal('modal-loan');
-            refreshAllViews();
-            showToast('Peminjaman buku berhasil dicatat!', 'success');
+            try {
+                setDbStatus('syncing', 'Mencatat peminjaman ke Firestore...');
+                const batch = writeBatch(db);
+                batch.update(doc(db, COLLECTIONS.BOOKS, bookId), { stock: updatedStock });
+                batch.set(doc(db, COLLECTIONS.LOANS, newLoanId), newLoan);
+                await batch.commit();
+
+                books[bookIndex].stock = updatedStock;
+                loans.push(newLoan);
+
+                setDbStatus('online', 'Terhubung ke Firestore (tryout-kebun-ilmu).');
+                closeModal('modal-loan');
+                refreshAllViews();
+                showToast('Peminjaman buku berhasil dicatat ke Firestore!', 'success');
+            } catch (err) {
+                console.error(err);
+                setDbStatus('error', 'Gagal mencatat peminjaman.');
+                showToast('Gagal menyimpan transaksi peminjaman!', 'error');
+            }
         }
 
         function returnBook(loanId) {
@@ -1500,24 +1629,44 @@
             showConfirm(
                 'Proses Pengembalian Buku',
                 confirmMsg,
-                () => {
-                    const todayStr = getRelativeDate(0);
-                    loans[loanIndex].returnDate = todayStr;
-                    loans[loanIndex].finePaid = overdue.fine;
+                async () => {
+                    try {
+                        setDbStatus('syncing', 'Memproses pengembalian di Firestore...');
+                        const todayStr = getRelativeDate(0);
+                        const batch = writeBatch(db);
 
-                    // Tambah stok buku kembali
-                    if (book) {
-                        book.stock += 1;
+                        batch.update(doc(db, COLLECTIONS.LOANS, loanId), {
+                            returnDate: todayStr,
+                            finePaid: overdue.fine
+                        });
+
+                        let newStock = null;
+                        if (book) {
+                            newStock = Number(book.stock) + 1;
+                            batch.update(doc(db, COLLECTIONS.BOOKS, book.id), { stock: newStock });
+                        }
+
+                        await batch.commit();
+
+                        loans[loanIndex].returnDate = todayStr;
+                        loans[loanIndex].finePaid = overdue.fine;
+                        if (book && newStock !== null) {
+                            book.stock = newStock;
+                        }
+
+                        setDbStatus('online', 'Terhubung ke Firestore (tryout-kebun-ilmu).');
+                        refreshAllViews();
+                        showToast(
+                            overdue.isOverdue
+                                ? `Buku dikembalikan dengan denda ${formatRupiah(overdue.fine)}.`
+                                : 'Buku berhasil dikembalikan tepat waktu!',
+                            'success'
+                        );
+                    } catch (err) {
+                        console.error(err);
+                        setDbStatus('error', 'Gagal memproses pengembalian.');
+                        showToast('Gagal memproses pengembalian di Firestore!', 'error');
                     }
-
-                    saveAllData();
-                    refreshAllViews();
-                    showToast(
-                        overdue.isOverdue
-                            ? `Buku dikembalikan dengan denda ${formatRupiah(overdue.fine)}.`
-                            : 'Buku berhasil dikembalikan tepat waktu!',
-                        'success'
-                    );
                 },
                 'emerald'
             );
@@ -1590,8 +1739,32 @@
             }, 3500);
         }
 
-        // Jalankan aplikasi saat halaman siap
-        window.addEventListener('DOMContentLoaded', initApp);
+        // Ekspos fungsi event handler HTML ke scope global (window) karena script bertipe module
+        Object.assign(window, {
+            switchTab,
+            toggleSidebar,
+            handleGlobalSearch,
+            setBookView,
+            openBookModal,
+            saveBook,
+            deleteBook,
+            openMemberModal,
+            saveMember,
+            deleteMember,
+            setCirculationTab,
+            openLoanModal,
+            openLoanModalWithBook,
+            updateDueDate,
+            createLoan,
+            returnBook,
+            openResetConfirm,
+            closeModal
+        });
+
+        window.addEventListener('DOMContentLoaded', () => {
+            refreshAllViews();
+            loadAllDataFromFirestore();
+        });
     </script>
 </body>
 </html>
