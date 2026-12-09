@@ -798,3 +798,21 @@ function updateBulkButtons() {
 }
 
 document.addEventListener("change", updateBulkButtons);
+window.bulkPrintCards = () => {
+  const ids = getSelectedStudents();
+  if (ids.length === 0) {
+    showToast("Pilih minimal 1 murid untuk dicetak", "error");
+    return;
+  }
+
+  const targetStudents = ids
+    .map(id => studentsCache.get(id))
+    .filter(Boolean);
+
+  if (targetStudents.length === 0) {
+    showToast("Data murid terpilih tidak ditemukan", "error");
+    return;
+  }
+
+  openCardsModalWithList(targetStudents, "Kartu Murid Terpilih");
+};
