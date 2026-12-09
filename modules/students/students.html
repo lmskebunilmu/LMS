@@ -150,7 +150,21 @@
     #printCardsArea {
       display: none;
     }
+<!-- Di dalam <style> -->
+.btn-bulk-print {
+  background: #0284c7;
+  color: #fff;
+  border: none;
+  padding: 7px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+}
 
+.btn-bulk-print:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
     @media print {
       body > *:not(#printCardsArea) {
         display: none !important;
@@ -235,10 +249,11 @@
         </div>
 
         <div class="bulk-actions">
-          <button onclick="bulkDelete()" class="btn-delete">🗑 Hapus</button>
-          <button onclick="bulkActivate()" class="btn-status aktif">✅ Aktifkan</button>
-          <button onclick="bulkDeactivate()" class="btn-status nonaktif">⛔ Nonaktifkan</button>
-        </div>
+  <button onclick="bulkDelete()" class="btn-delete">🗑 Hapus</button>
+  <button onclick="bulkActivate()" class="btn-status aktif">✅ Aktifkan</button>
+  <button onclick="bulkDeactivate()" class="btn-status nonaktif">⛔ Nonaktifkan</button>
+  <button onclick="bulkPrintCards()" class="btn-bulk-print">🖨 Cetak Terpilih</button>
+</div>
 
         <div class="table-container">
           <table>
