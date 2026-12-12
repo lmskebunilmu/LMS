@@ -12,8 +12,16 @@ let currentSchoolLogo = "/LMS/assets/images/default-logo.png";
 
 let globalMasterData = [];
 let globalClassesMap = {};
-let globalExercisesMap = {};
+let globalExercisesMap = {}; // { [exId]: { id, title, subject, chapter } }
 let currentStatusFilter = 'all';
+
+// State navigasi modul: 'classes' -> 'subjects' -> 'chapters' -> 'students'
+let exModuleNav = {
+  level: 'classes',
+  classId: null,
+  subject: null,
+  chapterKey: null
+};
 
 let globalSimMasterData = [];
 let globalSimulationsMap = {};
@@ -60,7 +68,7 @@ onAuthStateChanged(auth, async (user) => {
 
     await loadProfileHeader(userData);
     await loadExerciseReports(user);
-    await loadSimulationReports(user); // BARU: Memuat rekap laporan simulasi ujian
+    await loadSimulationReports(user);
     await loadClassWithStudents(user);
 
   } catch (err) {
@@ -83,7 +91,7 @@ async function loadProfileHeader(userData) {
     const schoolSnap = await getDoc(doc(db, "schools", currentSchoolId));
     if (schoolSnap.exists()) {
       const schoolData = schoolSnap.data();
-      
+
       if (schoolData.status !== "aktif") {
         lockDashboard();
         return;
@@ -120,7 +128,11 @@ async function loadProfileHeader(userData) {
   if (profileEmail) profileEmail.value = email;
 }
 
+// ==========================================
+// LAPORAN & STATUS PENGERJAAN EXERCISE (MODUL)
+// ==========================================
 async function loadExerciseReports(user) {
+  const wrapper = document.getElementById("reportContainerWrapper");
   try {
     if (!currentSchoolId) return;
 
@@ -131,19 +143,18 @@ async function loadExerciseReports(user) {
     );
     const snapClasses = await getDocs(qClasses);
     const teacherClassIds = [];
-    
-    const filterClassSelect = document.getElementById("filterClass");
-    filterClassSelect.innerHTML = `<option value="">-- Semua Kelas yang Diampu --</option>`;
+    globalClassesMap = {};
 
     snapClasses.forEach(cDoc => {
       const cData = cDoc.data();
       teacherClassIds.push(cDoc.id);
       globalClassesMap[cDoc.id] = cData.name || "Kelas";
-      filterClassSelect.innerHTML += `<option value="${cDoc.id}">${cData.name}</option>`;
     });
 
     if (teacherClassIds.length === 0) {
-      document.getElementById("reportTableBody").innerHTML = `<tr><td colspan="8" style="text-align: center; color: #94a3b8;">Belum ada kelas yang diampu.</td></tr>`;
+      if (wrapper) {
+        wrapper.innerHTML = `<div style="text-align: center; color: #94a3b8; padding: 20px;">📭 Belum ada kelas yang diampu.</div>`;
+      }
       return;
     }
 
@@ -154,35 +165,33 @@ async function loadExerciseReports(user) {
     );
     const assignedExSnap = await getDocs(qAssignedEx);
 
-    const assignedExerciseMapByClass = {}; 
+    const assignedExerciseMapByClass = {};
     const uniqueExerciseIds = new Set();
 
     assignedExSnap.forEach(d => {
       const data = d.data();
-      if (data.classId && data.exerciseId) {
+      if (data.classId && data.exerciseId && teacherClassIds.includes(data.classId)) {
         uniqueExerciseIds.add(data.exerciseId);
         if (!assignedExerciseMapByClass[data.classId]) {
-          assignedExerciseMapByClass[data.classId] = [];
+          assignedExerciseMapByClass[data.classId] = new Set();
         }
-        assignedExerciseMapByClass[data.classId].push(data.exerciseId);
+        assignedExerciseMapByClass[data.classId].add(data.exerciseId);
       }
     });
 
-    if (uniqueExerciseIds.size === 0) {
-      document.getElementById("reportTableBody").innerHTML = `<tr><td colspan="8" style="text-align: center; color: #94a3b8;">📭 Belum ada latihan (exercise) yang Anda tugaskan ke kelas.</td></tr>`;
-      return;
-    }
-
     globalExercisesMap = {};
-    const filterExSelect = document.getElementById("filterExercise");
-    filterExSelect.innerHTML = `<option value="">-- Semua Latihan --</option>`;
-
     for (const exId of uniqueExerciseIds) {
       const exDoc = await getDoc(doc(db, "exercises", exId));
       if (exDoc.exists()) {
-        const exTitle = exDoc.data().title || "Latihan";
-        globalExercisesMap[exId] = exTitle;
-        filterExSelect.innerHTML += `<option value="${exId}">${exTitle}</option>`;
+        const exData = exDoc.data();
+        const subject = (exData.subject || exData.mapel || "Umum").trim();
+        const chapter = (exData.chapter || exData.bab || "Bab Umum").trim();
+        globalExercisesMap[exId] = {
+          id: exId,
+          title: exData.title || "Latihan",
+          subject,
+          chapter
+        };
       }
     }
 
@@ -191,7 +200,11 @@ async function loadExerciseReports(user) {
     studentsSnap.forEach(sDoc => {
       const sData = sDoc.data();
       if (teacherClassIds.includes(sData.classId)) {
-        studentsList.push({ uid: sDoc.id, name: sData.name || "Siswa", classId: sData.classId });
+        studentsList.push({
+          uid: sDoc.id,
+          name: sData.name || "Siswa",
+          classId: sData.classId
+        });
       }
     });
 
@@ -207,9 +220,13 @@ async function loadExerciseReports(user) {
 
     globalMasterData = [];
     studentsList.forEach(student => {
-      const classAssignedExs = assignedExerciseMapByClass[student.classId] || [];
-      
-      classAssignedExs.forEach(exId => {
+      const classAssignedSet = assignedExerciseMapByClass[student.classId];
+      if (!classAssignedSet) return;
+
+      classAssignedSet.forEach(exId => {
+        const exMeta = globalExercisesMap[exId];
+        if (!exMeta) return;
+
         const key = `${student.uid}_${exId}`;
         const submission = submissionsMap[key];
 
@@ -218,6 +235,9 @@ async function loadExerciseReports(user) {
           studentName: student.name,
           classId: student.classId,
           exerciseId: exId,
+          exerciseTitle: exMeta.title,
+          subject: exMeta.subject,
+          chapter: exMeta.chapter,
           isSubmitted: !!submission,
           submissionId: submission ? submission.subId : null,
           score: submission ? submission.score : null,
@@ -228,191 +248,220 @@ async function loadExerciseReports(user) {
       });
     });
 
-    filterReports();
+    renderExerciseModuleView();
 
   } catch (err) {
     console.error("Gagal memuat laporan pengerjaan:", err);
-    document.getElementById("reportTableBody").innerHTML = `<tr><td colspan="8" style="text-align: center; color: red;">Gagal memuat laporan.</td></tr>`;
+    if (wrapper) {
+      wrapper.innerHTML = `<div style="text-align: center; color: red; padding: 20px;">Gagal memuat laporan.</div>`;
+    }
   }
 }
 
-// ==========================
-// LOAD SIMULATION REPORTS (BARU)
-// ==========================
-async function loadSimulationReports(user) {
-  try {
-    if (!currentSchoolId) return;
-
-    // Ambil penugasan simulasi oleh guru ini dari simulationGuru
-    const qSimGuru = query(
-      collection(db, "simulationGuru"),
-      where("teacherId", "==", user.uid),
-      where("isAssigned", "==", true)
-    );
-    const simGuruSnap = await getDocs(qSimGuru);
-
-    const assignedSimIds = new Set();
-    simGuruSnap.forEach(d => {
-      const data = d.data();
-      if (data.simulationId) assignedSimIds.add(data.simulationId);
-    });
-
-    const filterSimSelect = document.getElementById("filterSimulation");
-    if (filterSimSelect) filterSimSelect.innerHTML = `<option value="">-- Semua Simulasi Ujian --</option>`;
-
-    if (assignedSimIds.size === 0) {
-      document.getElementById("simReportTableBody").innerHTML = `<tr><td colspan="8" style="text-align: center; color: #94a3b8;">📭 Belum ada simulasi ujian yang Anda tugaskan.</td></tr>`;
-      return;
-    }
-
-    globalSimulationsMap = {};
-    for (const simId of assignedSimIds) {
-      const simDoc = await getDoc(doc(db, "simulations", simId));
-      if (simDoc.exists()) {
-        const simTitle = simDoc.data().title || "Simulasi Ujian";
-        globalSimulationsMap[simId] = simTitle;
-        if (filterSimSelect) {
-          filterSimSelect.innerHTML += `<option value="${simId}">${simTitle}</option>`;
-        }
-      }
-    }
-
-    // Ambil data submission simulasi dari dbSecondary (student_simulation_submissions)
-    const subSimSnap = await getDocs(collection(dbSecondary, "student_simulation_submissions"));
-    globalSimMasterData = [];
-
-    subSimSnap.forEach(docSnap => {
-      const sub = docSnap.data();
-      if (assignedSimIds.has(sub.simulationId)) {
-        globalSimMasterData.push({
-          submissionId: docSnap.id,
-          studentUid: sub.studentUid,
-          studentName: sub.studentName || "Siswa",
-          studentSchool: sub.studentSchool || "-",
-          simulationId: sub.simulationId,
-          simulationTitle: sub.simulationTitle || "Simulasi Ujian",
-          score: sub.score || 0,
-          isPassed: sub.isPassed || false,
-          submittedAt: sub.submittedAt || null
-        });
-      }
-    });
-
-    filterSimulationReports();
-
-  } catch (err) {
-    console.error("Gagal memuat laporan simulasi:", err);
-    document.getElementById("simReportTableBody").innerHTML = `<tr><td colspan="8" style="text-align: center; color: red;">Gagal memuat rekap simulasi.</td></tr>`;
-  }
-}
-
-window.filterSimulationReports = () => {
-  const simEl = document.getElementById("filterSimulation");
-  const searchEl = document.getElementById("searchSimulationStudent");
-  if (!simEl || !searchEl) return;
-
-  const selectedSim = simEl.value;
-  const keyword = searchEl.value.toLowerCase().trim();
-
-  const filtered = globalSimMasterData.filter(item => {
-    const matchSim = selectedSim ? item.simulationId === selectedSim : true;
-    const matchName = (item.studentName || "").toLowerCase().includes(keyword);
-    return matchSim && matchName;
-  });
-
-  renderSimulationReportTable(filtered);
+window.openModuleClass = (classId) => {
+  exModuleNav = { level: 'subjects', classId, subject: null, chapterKey: null };
+  renderExerciseModuleView();
 };
 
-function renderSimulationReportTable(dataList) {
-  const tbody = document.getElementById("simReportTableBody");
-  if (!tbody) return;
+window.openModuleSubject = (subject) => {
+  exModuleNav = { ...exModuleNav, level: 'chapters', subject, chapterKey: null };
+  renderExerciseModuleView();
+};
 
-  if (dataList.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: #94a3b8; padding: 20px;">📭 Belum ada siswa yang menyelesaikan simulasi ini.</td></tr>`;
-    return;
+window.openModuleChapter = (chapterKey) => {
+  exModuleNav = { ...exModuleNav, level: 'students', chapterKey };
+  renderExerciseModuleView();
+};
+
+window.goModuleLevel = (level) => {
+  if (level === 'classes') {
+    exModuleNav = { level: 'classes', classId: null, subject: null, chapterKey: null };
+  } else if (level === 'subjects') {
+    exModuleNav = { ...exModuleNav, level: 'subjects', subject: null, chapterKey: null };
+  } else if (level === 'chapters') {
+    exModuleNav = { ...exModuleNav, level: 'chapters', chapterKey: null };
   }
-
-  dataList.sort((a, b) => (b.submittedAt?.toMillis?.() || 0) - (a.submittedAt?.toMillis?.() || 0));
-
-  let html = "";
-  dataList.forEach((item, index) => {
-    let scoreColor = item.score >= 75 ? "#059669" : "#dc2626";
-    let statusBadge = item.isPassed 
-      ? `<span style="background: #10b981; color: white; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 11px;">LULUS</span>` 
-      : `<span style="background: #ef4444; color: white; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 11px;">TIDAK LULUS</span>`;
-
-    let timeText = "-";
-    if (item.submittedAt) {
-      const dateObj = item.submittedAt.toDate ? item.submittedAt.toDate() : new Date(item.submittedAt);
-      timeText = dateObj.toLocaleDateString("id-ID", { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    }
-
-    html += `
-      <tr>
-        <td>${index + 1}</td>
-        <td><b>👤 ${item.studentName}</b></td>
-        <td>${item.studentSchool}</td>
-        <td><span style="color: #2563eb; font-weight: 500;">🎯 ${item.simulationTitle}</span></td>
-        <td><span style="background: ${scoreColor}; color: white; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 12px;">${item.score}</span></td>
-        <td>${statusBadge}</td>
-        <td style="font-size: 12px; color: #64748b;">${timeText}</td>
-        <td>
-          <button onclick="deleteSimulationSubmission('${item.submissionId}')" style="background: #ef4444; color: white; border: none; padding: 5px 10px; border-radius: 4px; font-size: 11px; cursor: pointer;">🗑️ Hapus</button>
-        </td>
-      </tr>
-    `;
-  });
-
-  tbody.innerHTML = html;
-}
-
-window.deleteSimulationSubmission = async (subId) => {
-  if (!confirm("Apakah Anda yakin ingin menghapus hasil simulasi ini? Siswa dapat mengulang ujian jika riwayat dihapus.")) {
-    return;
-  }
-
-  try {
-    await deleteDoc(doc(dbSecondary, "student_simulation_submissions", subId));
-    showToast("Hasil simulasi berhasil dihapus");
-    const user = auth.currentUser;
-    if (user) await loadSimulationReports(user);
-  } catch (err) {
-    console.error("Gagal menghapus hasil simulasi:", err);
-    showToast("Gagal menghapus rekap simulasi", "error");
-  }
+  renderExerciseModuleView();
 };
 
 window.switchStatusTab = (status, btnEl) => {
   currentStatusFilter = status;
   document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-  btnEl.classList.add('active');
-  filterReports();
+  if (btnEl) btnEl.classList.add('active');
+  renderExerciseModuleView();
 };
 
-window.filterReports = () => {
-  const classEl = document.getElementById("filterClass");
-  const exEl = document.getElementById("filterExercise");
-  const searchEl = document.getElementById("searchStudent");
+window.renderExerciseModuleView = () => {
+  const breadcrumbEl = document.getElementById("exModuleBreadcrumb");
+  const controlsEl = document.getElementById("exModuleControls");
+  const wrapper = document.getElementById("reportContainerWrapper");
+  if (!wrapper) return;
 
-  if (!classEl || !exEl || !searchEl) return;
+  const classIds = Object.keys(globalClassesMap);
+  if (classIds.length === 0) {
+    if (breadcrumbEl) breadcrumbEl.innerHTML = "";
+    if (controlsEl) controlsEl.style.display = "none";
+    wrapper.innerHTML = `<div style="text-align: center; color: #94a3b8; padding: 20px;">Belum ada kelas yang diampu.</div>`;
+    return;
+  }
 
-  const selectedClass = classEl.value;
-  const selectedEx = exEl.value;
-  const keyword = searchEl.value.toLowerCase().trim();
+  // Render Breadcrumb & Tombol Kembali
+  if (breadcrumbEl) {
+    const parts = [];
+    if (exModuleNav.level !== 'classes') {
+      const prevLevel =
+        exModuleNav.level === 'subjects' ? 'classes' :
+        exModuleNav.level === 'chapters' ? 'subjects' : 'chapters';
+      parts.push(`<button type="button" onclick="goModuleLevel('${prevLevel}')" style="padding:5px 11px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; color:#1e293b; font-size:12px; font-weight:600; cursor:pointer;">⬅️ Kembali</button>`);
+    }
 
-  const filtered = globalMasterData.filter(item => {
-    const matchClass = selectedClass ? item.classId === selectedClass : true;
-    const matchEx = selectedEx ? item.exerciseId === selectedEx : true;
-    const matchName = (item.studentName || "").toLowerCase().includes(keyword);
-    
-    let matchStatus = true;
-    if (currentStatusFilter === 'sudah') matchStatus = item.isSubmitted;
-    if (currentStatusFilter === 'belum') matchStatus = !item.isSubmitted;
+    parts.push(`<span onclick="goModuleLevel('classes')" style="cursor:pointer; color:#4f46e5; font-weight:600;">🏫 Kelas</span>`);
 
-    return matchClass && matchEx && matchName && matchStatus;
-  });
+    if (exModuleNav.classId) {
+      const cName = globalClassesMap[exModuleNav.classId] || "Kelas";
+      parts.push(`<span>/</span><span onclick="goModuleLevel('subjects')" style="cursor:pointer; color:#4f46e5; font-weight:600;">${cName}</span>`);
+    }
+    if (exModuleNav.subject) {
+      parts.push(`<span>/</span><span onclick="goModuleLevel('chapters')" style="cursor:pointer; color:#4f46e5; font-weight:600;">📘 ${exModuleNav.subject}</span>`);
+    }
+    if (exModuleNav.chapterKey) {
+      const [chName, exTitle] = decodeURIComponent(exModuleNav.chapterKey).split("::");
+      parts.push(`<span>/</span><span style="color:#0f172a; font-weight:700;">📑 ${chName} — ${exTitle}</span>`);
+    }
 
-  renderReportTable(filtered);
+    breadcrumbEl.innerHTML = parts.join(" ");
+  }
+
+  if (controlsEl) {
+    controlsEl.style.display = exModuleNav.level === 'students' ? 'block' : 'none';
+  }
+
+  // LEVEL 1: DAFTAR KELAS YANG DIAMPU
+  if (exModuleNav.level === 'classes') {
+    const sortedClassIds = [...classIds].sort((a, b) =>
+      (globalClassesMap[a] || "").localeCompare(globalClassesMap[b] || "")
+    );
+
+    wrapper.innerHTML = `
+      <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:12px;">
+        ${sortedClassIds.map(cId => {
+          const rows = globalMasterData.filter(r => r.classId === cId);
+          const subjectsCount = new Set(rows.map(r => r.subject)).size;
+          const doneCount = rows.filter(r => r.isSubmitted).length;
+          return `
+            <div onclick="openModuleClass('${cId}')" style="cursor:pointer; border:1px solid #e2e8f0; background:#f8fafc; border-radius:12px; padding:16px; transition:all 0.2s;">
+              <div style="font-size:15px; font-weight:700; color:#0f172a; margin-bottom:6px;">🏫 ${globalClassesMap[cId]}</div>
+              <div style="font-size:12px; color:#4f46e5; font-weight:600; margin-bottom:4px;">📘 ${subjectsCount} Mata Pelajaran</div>
+              <div style="font-size:12px; color:#64748b;">✅ ${doneCount} / ${rows.length} pengerjaan selesai</div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+    return;
+  }
+
+  // LEVEL 2: DAFTAR MAPEL DALAM KELAS
+  if (exModuleNav.level === 'subjects') {
+    const classRows = globalMasterData.filter(r => r.classId === exModuleNav.classId);
+    const subjects = [...new Set(classRows.map(r => r.subject))].sort((a, b) => a.localeCompare(b));
+
+    if (subjects.length === 0) {
+      wrapper.innerHTML = `<div style="text-align: center; color: #94a3b8; padding: 20px;">📭 Belum ada mata pelajaran / latihan yang ditugaskan di kelas ini.</div>`;
+      return;
+    }
+
+    wrapper.innerHTML = `
+      <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:12px;">
+        ${subjects.map(subj => {
+          const sRows = classRows.filter(r => r.subject === subj);
+          const chaptersCount = new Set(sRows.map(r => `${r.chapter}::${r.exerciseTitle}`)).size;
+          const doneCount = sRows.filter(r => r.isSubmitted).length;
+          const safeSubj = encodeURIComponent(subj);
+          return `
+            <div onclick="openModuleSubject(decodeURIComponent('${safeSubj}'))" style="cursor:pointer; border:1px solid #e2e8f0; background:#f8fafc; border-radius:12px; padding:16px;">
+              <div style="font-size:15px; font-weight:700; color:#0f172a; margin-bottom:6px;">📘 ${subj}</div>
+              <div style="font-size:12px; color:#4f46e5; font-weight:600; margin-bottom:4px;">📑 ${chaptersCount} Bab / Latihan</div>
+              <div style="font-size:12px; color:#64748b;">✅ ${doneCount} / ${sRows.length} pengerjaan selesai</div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+    return;
+  }
+
+  // LEVEL 3: DAFTAR BAB & LATIHAN DALAM MAPEL
+  if (exModuleNav.level === 'chapters') {
+    const subjRows = globalMasterData.filter(
+      r => r.classId === exModuleNav.classId && r.subject === exModuleNav.subject
+    );
+
+    const chapterMap = new Map();
+    subjRows.forEach(r => {
+      const key = `${r.chapter}::${r.exerciseTitle}::${r.exerciseId}`;
+      if (!chapterMap.has(key)) {
+        chapterMap.set(key, {
+          chapter: r.chapter,
+          exerciseTitle: r.exerciseTitle,
+          exerciseId: r.exerciseId,
+          rows: []
+        });
+      }
+      chapterMap.get(key).rows.push(r);
+    });
+
+    const chapters = [...chapterMap.values()].sort((a, b) => a.chapter.localeCompare(b.chapter));
+
+    if (chapters.length === 0) {
+      wrapper.innerHTML = `<div style="text-align: center; color: #94a3b8; padding: 20px;">📭 Belum ada bab latihan pada mata pelajaran ini.</div>`;
+      return;
+    }
+
+    wrapper.innerHTML = `
+      <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:12px;">
+        ${chapters.map(ch => {
+          const total = ch.rows.length;
+          const done = ch.rows.filter(x => x.isSubmitted).length;
+          const pending = total - done;
+          const navKey = encodeURIComponent(`${ch.chapter}::${ch.exerciseTitle}`);
+          return `
+            <div onclick="openModuleChapter('${navKey}')" style="cursor:pointer; border:1px solid #e2e8f0; background:#f8fafc; border-radius:12px; padding:16px;">
+              <div style="font-size:12px; color:#4f46e5; font-weight:700; margin-bottom:4px;">📑 ${ch.chapter}</div>
+              <div style="font-size:14px; font-weight:700; color:#0f172a; margin-bottom:8px;">📖 ${ch.exerciseTitle}</div>
+              <div style="display:flex; gap:10px; font-size:12px;">
+                <span style="color:#059669; font-weight:600;">✅ Sudah: ${done}</span>
+                <span style="color:#d97706; font-weight:600;">⏳ Belum: ${pending}</span>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+    return;
+  }
+
+  // LEVEL 4: DAFTAR SISWA + STATUS SUDAH / BELUM MENGERJAKAN
+  if (exModuleNav.level === 'students') {
+    const [targetChapter, targetTitle] = decodeURIComponent(exModuleNav.chapterKey || "").split("::");
+    const searchEl = document.getElementById("searchStudent");
+    const keyword = (searchEl ? searchEl.value : "").toLowerCase().trim();
+
+    const filtered = globalMasterData.filter(item => {
+      const matchClass = item.classId === exModuleNav.classId;
+      const matchSubj = item.subject === exModuleNav.subject;
+      const matchChap = item.chapter === targetChapter && item.exerciseTitle === targetTitle;
+      const matchName = (item.studentName || "").toLowerCase().includes(keyword);
+
+      let matchStatus = true;
+      if (currentStatusFilter === 'sudah') matchStatus = item.isSubmitted;
+      if (currentStatusFilter === 'belum') matchStatus = !item.isSubmitted;
+
+      return matchClass && matchSubj && matchChap && matchName && matchStatus;
+    });
+
+    renderReportTable(filtered);
+  }
 };
 
 function renderReportTable(dataList) {
@@ -420,7 +469,7 @@ function renderReportTable(dataList) {
   if (!wrapper) return;
 
   if (dataList.length === 0) {
-    wrapper.innerHTML = `<div style="text-align: center; color: #94a3b8; padding: 20px;">📭 Tidak ada data pengerjaan yang sesuai dengan filter.</div>`;
+    wrapper.innerHTML = `<div style="text-align: center; color: #94a3b8; padding: 20px;">📭 Tidak ada siswa yang sesuai dengan filter.</div>`;
     return;
   }
 
@@ -431,7 +480,7 @@ function renderReportTable(dataList) {
     let mobileHtml = "";
     dataList.forEach((item, index) => {
       const className = globalClassesMap[item.classId] || "-";
-      const exerciseTitle = globalExercisesMap[item.exerciseId] || "Latihan";
+      const exerciseTitle = item.exerciseTitle || "Latihan";
 
       let statusBadge = `<span style="background: #f59e0b; color: white; padding: 3px 8px; border-radius: 6px; font-weight: bold; font-size: 11px;">⏳ Belum Mengerjakan</span>`;
       let scoreText = "-";
@@ -495,7 +544,7 @@ function renderReportTable(dataList) {
 
   dataList.forEach((item, index) => {
     const className = globalClassesMap[item.classId] || "-";
-    const exerciseTitle = globalExercisesMap[item.exerciseId] || "Latihan";
+    const exerciseTitle = item.exerciseTitle || "Latihan";
 
     let statusBadge = `<span style="background: #f59e0b; color: white; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 11px;">⏳ Belum</span>`;
     let scoreText = "-";
@@ -544,16 +593,165 @@ window.deleteSubmission = async (subId) => {
   try {
     await deleteDoc(doc(dbSecondary, "student_submissions", subId));
     showToast("Riwayat pengerjaan berhasil dihapus");
-    
-    const user = auth.currentUser;
-    if (user) await loadExerciseReports(user);
 
+    const user = auth.currentUser;
+    if (user) {
+      await loadExerciseReports(user);
+      renderExerciseModuleView();
+    }
   } catch (err) {
     console.error("Gagal menghapus submission:", err);
     showToast("Gagal menghapus riwayat", "error");
   }
 };
 
+// ==========================
+// LOAD SIMULATION REPORTS
+// ==========================
+async function loadSimulationReports(user) {
+  try {
+    if (!currentSchoolId) return;
+
+    const qSimGuru = query(
+      collection(db, "simulationGuru"),
+      where("teacherId", "==", user.uid),
+      where("isAssigned", "==", true)
+    );
+    const simGuruSnap = await getDocs(qSimGuru);
+
+    const assignedSimIds = new Set();
+    simGuruSnap.forEach(d => {
+      const data = d.data();
+      if (data.simulationId) assignedSimIds.add(data.simulationId);
+    });
+
+    const filterSimSelect = document.getElementById("filterSimulation");
+    if (filterSimSelect) filterSimSelect.innerHTML = `<option value="">-- Semua Simulasi Ujian --</option>`;
+
+    if (assignedSimIds.size === 0) {
+      document.getElementById("simReportTableBody").innerHTML = `<tr><td colspan="8" style="text-align: center; color: #94a3b8;">📭 Belum ada simulasi ujian yang Anda tugaskan.</td></tr>`;
+      return;
+    }
+
+    globalSimulationsMap = {};
+    for (const simId of assignedSimIds) {
+      const simDoc = await getDoc(doc(db, "simulations", simId));
+      if (simDoc.exists()) {
+        const simTitle = simDoc.data().title || "Simulasi Ujian";
+        globalSimulationsMap[simId] = simTitle;
+        if (filterSimSelect) {
+          filterSimSelect.innerHTML += `<option value="${simId}">${simTitle}</option>`;
+        }
+      }
+    }
+
+    const subSimSnap = await getDocs(collection(dbSecondary, "student_simulation_submissions"));
+    globalSimMasterData = [];
+
+    subSimSnap.forEach(docSnap => {
+      const sub = docSnap.data();
+      if (assignedSimIds.has(sub.simulationId)) {
+        globalSimMasterData.push({
+          submissionId: docSnap.id,
+          studentUid: sub.studentUid,
+          studentName: sub.studentName || "Siswa",
+          studentSchool: sub.studentSchool || "-",
+          simulationId: sub.simulationId,
+          simulationTitle: sub.simulationTitle || "Simulasi Ujian",
+          score: sub.score || 0,
+          isPassed: sub.isPassed || false,
+          submittedAt: sub.submittedAt || null
+        });
+      }
+    });
+
+    filterSimulationReports();
+
+  } catch (err) {
+    console.error("Gagal memuat laporan simulasi:", err);
+    document.getElementById("simReportTableBody").innerHTML = `<tr><td colspan="8" style="text-align: center; color: red;">Gagal memuat rekap simulasi.</td></tr>`;
+  }
+}
+
+window.filterSimulationReports = () => {
+  const simEl = document.getElementById("filterSimulation");
+  const searchEl = document.getElementById("searchSimulationStudent");
+  if (!simEl || !searchEl) return;
+
+  const selectedSim = simEl.value;
+  const keyword = searchEl.value.toLowerCase().trim();
+
+  const filtered = globalSimMasterData.filter(item => {
+    const matchSim = selectedSim ? item.simulationId === selectedSim : true;
+    const matchName = (item.studentName || "").toLowerCase().includes(keyword);
+    return matchSim && matchName;
+  });
+
+  renderSimulationReportTable(filtered);
+};
+
+function renderSimulationReportTable(dataList) {
+  const tbody = document.getElementById("simReportTableBody");
+  if (!tbody) return;
+
+  if (dataList.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: #94a3b8; padding: 20px;">📭 Belum ada siswa yang menyelesaikan simulasi ini.</td></tr>`;
+    return;
+  }
+
+  dataList.sort((a, b) => (b.submittedAt?.toMillis?.() || 0) - (a.submittedAt?.toMillis?.() || 0));
+
+  let html = "";
+  dataList.forEach((item, index) => {
+    let scoreColor = item.score >= 75 ? "#059669" : "#dc2626";
+    let statusBadge = item.isPassed
+      ? `<span style="background: #10b981; color: white; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 11px;">LULUS</span>`
+      : `<span style="background: #ef4444; color: white; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 11px;">TIDAK LULUS</span>`;
+
+    let timeText = "-";
+    if (item.submittedAt) {
+      const dateObj = item.submittedAt.toDate ? item.submittedAt.toDate() : new Date(item.submittedAt);
+      timeText = dateObj.toLocaleDateString("id-ID", { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    html += `
+      <tr>
+        <td>${index + 1}</td>
+        <td><b>👤 ${item.studentName}</b></td>
+        <td>${item.studentSchool}</td>
+        <td><span style="color: #2563eb; font-weight: 500;">🎯 ${item.simulationTitle}</span></td>
+        <td><span style="background: ${scoreColor}; color: white; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 12px;">${item.score}</span></td>
+        <td>${statusBadge}</td>
+        <td style="font-size: 12px; color: #64748b;">${timeText}</td>
+        <td>
+          <button onclick="deleteSimulationSubmission('${item.submissionId}')" style="background: #ef4444; color: white; border: none; padding: 5px 10px; border-radius: 4px; font-size: 11px; cursor: pointer;">🗑️ Hapus</button>
+        </td>
+      </tr>
+    `;
+  });
+
+  tbody.innerHTML = html;
+}
+
+window.deleteSimulationSubmission = async (subId) => {
+  if (!confirm("Apakah Anda yakin ingin menghapus hasil simulasi ini? Siswa dapat mengulang ujian jika riwayat dihapus.")) {
+    return;
+  }
+
+  try {
+    await deleteDoc(doc(dbSecondary, "student_simulation_submissions", subId));
+    showToast("Hasil simulasi berhasil dihapus");
+    const user = auth.currentUser;
+    if (user) await loadSimulationReports(user);
+  } catch (err) {
+    console.error("Gagal menghapus hasil simulasi:", err);
+    showToast("Gagal menghapus rekap simulasi", "error");
+  }
+};
+
+// ==========================
+// DAFTAR KELAS & SISWA
+// ==========================
 async function loadClassWithStudents(user) {
   try {
     if (!currentSchoolId) return;
@@ -582,8 +780,8 @@ async function loadClassWithStudents(user) {
       const classId = classDoc.id;
 
       const isWaliKelas = classData.homeroomTeacherId === user.uid;
-      const waliKelasBadge = isWaliKelas 
-        ? `<span style="background-color: #10b981; color: white; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: bold; margin-left: 8px;">👑 Wali Kelas</span>` 
+      const waliKelasBadge = isWaliKelas
+        ? `<span style="background-color: #10b981; color: white; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: bold; margin-left: 8px;">👑 Wali Kelas</span>`
         : "";
 
       const classTeachersMapping = classData.teachers || {};
@@ -626,8 +824,8 @@ async function loadClassWithStudents(user) {
           <ul style="list-style:none; padding:0; margin:0; max-height:200px; overflow-y:auto;">
             ${
               cleanStudents.length > 0
-              ? cleanStudents.map((s, index) => `<li style="padding:6px 0; border-bottom:1px dashed #f1f5f9; font-size:13px;">${index + 1}. 👤 ${s.name} (${s.email || "-"})</li>`).join("")
-              : "<li style='color:#94a3b8; font-size:13px;'>📭 Belum ada siswa terdaftar di kelas ini</li>"
+                ? cleanStudents.map((s, index) => `<li style="padding:6px 0; border-bottom:1px dashed #f1f5f9; font-size:13px;">${index + 1}. 👤 ${s.name} (${s.email || "-"})</li>`).join("")
+                : "<li style='color:#94a3b8; font-size:13px;'>📭 Belum ada siswa terdaftar di kelas ini</li>"
             }
           </ul>
         </div>
@@ -714,6 +912,9 @@ window.exportPDF = async (students, className) => {
   doc.save(`Laporan_Siswa_Kelas_${className.replace(/\s+/g, '_')}.pdf`);
 };
 
+// ==========================
+// MODAL PROFILE & HELPERS
+// ==========================
 window.openProfileModal = () => document.getElementById("profileModal").classList.add("active");
 window.closeProfileModal = () => document.getElementById("profileModal").classList.remove("active");
 
