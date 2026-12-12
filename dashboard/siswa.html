@@ -253,6 +253,47 @@
       padding: 36px 20px;
       font-size: 14px;
     }
+
+    /* Wrapper daftar agar tidak memanjang ke bawah */
+    .scrollable-list {
+      max-height: 340px;
+      overflow-y: auto;
+      padding-right: 6px;
+    }
+
+    /* Grid responsif: 1 kolom di HP, 2 kolom di layar lebar */
+    .compact-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    @media (min-width: 900px) {
+      .compact-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 12px;
+      }
+      .compact-grid .task-alert-item,
+      .compact-grid .report-item {
+        margin-bottom: 0 !important;
+      }
+    }
+
+    /* Custom scrollbar agar terlihat modern & tidak kaku */
+    .scrollable-list::-webkit-scrollbar {
+      width: 6px;
+    }
+    .scrollable-list::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 10px;
+    }
+    .scrollable-list::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 10px;
+    }
+    .scrollable-list::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
   </style>
 </head>
 
@@ -283,7 +324,7 @@
       </div>
     </div>
 
-   <!-- QUICK STATS BAR -->
+    <!-- QUICK STATS BAR -->
     <div class="stats-grid">
       <div class="stat-card">
         <div class="stat-icon" style="background: var(--primary-light); color: var(--primary);">📚</div>
@@ -317,7 +358,7 @@
         </h3>
         <span id="pendingBadgeCount" style="background: var(--primary); color: white; font-size: 11px; font-weight: 700; padding: 4px 12px; border-radius: 20px;">0 Tugas</span>
       </div>
-      <div id="pendingTasksContainer" style="display: flex; flex-direction: column; gap: 10px;"></div>
+      <div id="pendingTasksContainer" class="scrollable-list compact-grid"></div>
     </div>
 
     <!-- NOTIFIKASI SIMULASI UJIAN -->
@@ -329,7 +370,7 @@
         </h3>
         <span id="pendingSimulationBadgeCount" style="background: #2563eb; color: white; font-size: 11px; font-weight: 700; padding: 4px 12px; border-radius: 20px;">0 Simulasi</span>
       </div>
-      <div id="pendingSimulationsContainer" style="display: flex; flex-direction: column; gap: 10px;"></div>
+      <div id="pendingSimulationsContainer" class="scrollable-list compact-grid"></div>
     </div>
     
     <!-- MENU CEPAT -->
@@ -351,7 +392,7 @@
     <div class="report-card">
       <h3 style="margin: 0 0 6px 0; font-size: 17px; font-weight: 700;">🎯 Report Nilai Simulasi Ujian</h3>
       <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 20px;">Rekap riwayat nilai dari simulasi ujian yang telah Anda selesaikan.</p>
-      <div id="simulationReportContainer">
+      <div id="simulationReportContainer" class="scrollable-list compact-grid">
         <div class="empty-state">Memuat riwayat simulasi...</div>
       </div>
     </div>
@@ -360,7 +401,7 @@
     <div class="report-card">
       <h3 style="margin: 0 0 6px 0; font-size: 17px; font-weight: 700;">📊 Report Nilai Latihan Saya</h3>
       <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 20px;">Rekap riwayat nilai dari latihan dan tugas yang telah Anda selesaikan.</p>
-      <div id="reportContainer">
+      <div id="reportContainer" class="scrollable-list compact-grid">
         <div class="empty-state">Memuat riwayat nilai...</div>
       </div>
     </div>
