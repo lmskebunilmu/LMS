@@ -7,7 +7,7 @@ import {
   updateDoc,
   addDoc,
   deleteDoc,
-  query, 
+  query,
   where
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -164,10 +164,10 @@ async function loadSchoolSimulations() {
     assignedSimulationMap = {};
     allowedRetrySimulationMap = {};
     const simGuruSnap = await getDocs(query(
-      collection(db, "simulationGuru"), 
+      collection(db, "simulationGuru"),
       where("schoolId", "==", currentSchoolId)
     ));
-    
+
     simGuruSnap.forEach(docSnap => {
       const data = docSnap.data();
       if (data.simulationId) {
@@ -187,12 +187,17 @@ async function loadSchoolSimulations() {
     );
 
     const snap = await getDocs(qSim);
-    
+
     allSchoolSimulations = snap.docs
       .map(d => ({ id: d.id, ...d.data() }))
-      .filter(sim => approvedSubjects.includes(sim.subject));
+      .filter(sim => approvedSubjects.includes(sim.subject))
+      .sort((a, b) => {
+        const bySubject = (a.subject || "").localeCompare(b.subject || "", "id", { sensitivity: "base" });
+        if (bySubject !== 0) return bySubject;
+        return (a.title || "").localeCompare(b.title || "", "id", { sensitivity: "base" });
+      });
 
-    filteredSchoolSimulations = allSchoolSimulations;
+    filteredSchoolSimulations = [...allSchoolSimulations];
     renderSimulationsTable();
 
   } catch (err) {
@@ -229,7 +234,7 @@ function renderSimulationsTable() {
     }
 
     // Tombol Izinkan Kerjakan di Material Siswa (Terpisah menggunakan isAllowedRetry)
-    let permitButton = isAllowedRetry 
+    let permitButton = isAllowedRetry
       ? `<button onclick="togglePermitRetry('${sim.id}', false)" style="background:#b45309; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-size:12px;" title="Cabut izin pengerjaan di material">🚫 Cabut Izin</button>`
       : `<button onclick="togglePermitRetry('${sim.id}', true)" style="background:#059669; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-size:12px;" title="Izinkan kerjakan di material siswa">✅ Izinkan Kerjakan</button>`;
 
@@ -254,8 +259,8 @@ function renderSimulationsTable() {
 
 window.filterSimulationsList = () => {
   const search = document.getElementById("searchSimulationInput").value.toLowerCase();
-  filteredSchoolSimulations = allSchoolSimulations.filter(s => 
-    (s.title || "").toLowerCase().includes(search) || 
+  filteredSchoolSimulations = allSchoolSimulations.filter(s =>
+    (s.title || "").toLowerCase().includes(search) ||
     (s.subject || "").toLowerCase().includes(search)
   );
   renderSimulationsTable();
@@ -273,7 +278,7 @@ window.togglePublishSimulation = async (simId, shouldPublish) => {
 
     try {
       const classesSnap = await getDocs(query(collection(db, "classes"), where("schoolId", "==", currentSchoolId)));
-      
+
       if (classesSnap.empty) {
         showToast("Tidak ada data kelas di sekolah ini!", "error");
         return;
@@ -322,7 +327,7 @@ window.togglePublishSimulation = async (simId, shouldPublish) => {
         where("simulationId", "==", simId)
       );
       const snap = await getDocs(qCheck);
-      
+
       for (const docSnap of snap.docs) {
         const data = docSnap.data();
         // Jika isAllowedRetry juga mati, hapus dokumen. Jika tidak, cukup set isAssigned false.
@@ -402,7 +407,7 @@ window.togglePermitRetry = async (simId, shouldPermit) => {
         where("simulationId", "==", simId)
       );
       const snap = await getDocs(qCheck);
-      
+
       for (const docSnap of snap.docs) {
         const data = docSnap.data();
         if (!data.isAssigned) {
