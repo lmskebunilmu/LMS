@@ -254,61 +254,35 @@
         </button>
       </div>
 
-      <!-- LAPORAN & STATUS PENGERJAAN EXERCISE -->
+      <!-- LAPORAN & STATUS PENGERJAAN EXERCISE (MODUL BERTINGKAT) -->
       <div class="card">
         <h3>📊 Laporan & Status Pengerjaan Exercise</h3>
         <p style="font-size: 13px; color: #64748b; margin-bottom: 15px;">
-          Pantau siapa siswa yang sudah maupun belum mengerjakan latihan yang Anda tugaskan, nilai, serta kelola ulang data pengerjaan.
+          Pilih kelas yang diampu, lalu buka mata pelajaran dan bab untuk melihat daftar siswa yang sudah maupun belum mengerjakan.
         </p>
 
-        <!-- Filter Kontrol -->
-        <div class="report-filter-grid">
-          <div>
-            <label style="font-size: 12px; font-weight: 600; color: #475569; display: block; margin-bottom: 4px;">Filter Kelas:</label>
-            <select id="filterClass" onchange="filterReports()">
-              <option value="">-- Semua Kelas yang Diampu --</option>
-            </select>
+        <!-- Breadcrumb Navigasi Modul -->
+        <div id="exModuleBreadcrumb" style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:15px; font-size:13px;"></div>
+
+        <!-- Panel Kontrol (Muncul saat sudah masuk ke level Bab/Latihan) -->
+        <div id="exModuleControls" style="display:none; margin-bottom:15px;">
+          <div class="report-filter-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom:12px;">
+            <div>
+              <label style="font-size: 12px; font-weight: 600; color: #475569; display: block; margin-bottom: 4px;">Cari Nama Siswa:</label>
+              <input type="text" id="searchStudent" placeholder="Ketik nama siswa..." oninput="renderExerciseModuleView()">
+            </div>
           </div>
-          <div>
-            <label style="font-size: 12px; font-weight: 600; color: #475569; display: block; margin-bottom: 4px;">Filter Latihan (Exercise):</label>
-            <select id="filterExercise" onchange="filterReports()">
-              <option value="">-- Semua Latihan --</option>
-            </select>
-          </div>
-          <div>
-            <label style="font-size: 12px; font-weight: 600; color: #475569; display: block; margin-bottom: 4px;">Cari Nama Siswa:</label>
-            <input type="text" id="searchStudent" placeholder="Ketik nama siswa..." oninput="filterReports()">
+
+          <div class="status-tabs" style="margin-bottom:0;">
+            <button type="button" class="tab-btn active" onclick="switchStatusTab('all', this)">Semua Status</button>
+            <button type="button" class="tab-btn" onclick="switchStatusTab('sudah', this)">✅ Sudah Mengerjakan</button>
+            <button type="button" class="tab-btn" onclick="switchStatusTab('belum', this)">⏳ Belum Mengerjakan</button>
           </div>
         </div>
 
-        <!-- Tombol Tab Status Pengerjaan -->
-        <div class="status-tabs">
-          <button class="tab-btn active" onclick="switchStatusTab('all', this)">Semua Status</button>
-          <button class="tab-btn" onclick="switchStatusTab('sudah', this)">✅ Sudah Mengerjakan</button>
-          <button class="tab-btn" onclick="switchStatusTab('belum', this)">⏳ Belum Mengerjakan</button>
-        </div>
-
-        <!-- Tabel / Container Hasil Laporan -->
+        <!-- Kontainer Dinamis Modul (Kelas / Mapel / Bab / Siswa) -->
         <div class="table-responsive" id="reportContainerWrapper">
-          <table class="report-table" id="desktopReportTable">
-            <thead>
-              <tr>
-                <th>No</th>
-                <th>Nama Siswa</th>
-                <th>Kelas</th>
-                <th>Judul Latihan</th>
-                <th>Status</th>
-                <th>Skor (Benar/Total)</th>
-                <th>Waktu Kumpul</th>
-                <th>Aksi</th>
-              </tr>
-            </thead>
-            <tbody id="reportTableBody">
-              <tr>
-                <td colspan="8" style="text-align: center; color: #94a3b8;">Memuat data laporan...</td>
-              </tr>
-            </tbody>
-          </table>
+          <div style="text-align: center; color: #94a3b8; padding: 20px;">Memuat data modul latihan...</div>
         </div>
       </div>
 
